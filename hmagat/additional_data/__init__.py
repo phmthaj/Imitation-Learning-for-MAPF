@@ -1,0 +1,1 @@
+"""Grid-derived auxiliary features."""

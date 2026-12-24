@@ -1,77 +1,34 @@
-# HMAGAT for Multi-Agent Pathfinding
+# HMAGAT: paper-based implementation
 
-This repository contains HMAGAT, a hypergraph attention policy for multi-agent pathfinding, with the original CNN observation encoder and an additional ViT encoder. The model maps each agent's local grid observation to an embedding, applies directed hypergraph message passing, and predicts one of five movement actions. The upstream benchmark solvers, checkpoints, and POGEMA animation evaluation are also available.
+This repository contains a fresh implementation of the HMAGAT policy components from [Pairwise is Not Enough](https://arxiv.org/abs/2602.06733). The code under `hmagat/` is written for this repository and does not import the paper authors' HMAGAT package. It includes a CNN or ViT local observation encoder, directed tail-to-hyperedge-to-head attention, spatial colour hyperedge construction, imitation training, and a small SVG rollout simulator.
 
-## Encoders
+## Model
 
-The encoder is selected with `--cnn_mode`:
+An observation for each agent has shape `[4, H, W]`: obstacle, nearby-agent, goal-direction, and normalized cost-to-go channels. `HMAGAT` encodes each observation, applies three directed hypergraph attention layers by default, and predicts five actions (wait, north, east, south, west).
 
-- `basic-CNN` (default): the original convolutional encoder.
-- `ViT`: a compact vision transformer with patch size 1, learned positional embeddings, and a class token.
-- `ResNetLarge_withMLP` and `MLP`: additional encoders retained from the upstream model.
+Choose an encoder with `--encoder cnn` or `--encoder vit`. The ViT uses learned position embeddings and a class token. Hyperedge memberships are supplied as a flattened `tail_index`, `tail_to_edge` mapping, and one `head_index` per directed hyperedge. Attention is normalized once over the members of each tail and again over incoming hyperedges for each head agent.
 
-Example training option:
+## Quick run
 
-```sh
---imitation_learning_model DirectionalHMAGAT --cnn_mode ViT
-```
-
-The ViT emits `--embedding_size` features per agent, so it can be used with the same hypergraph layers and decoder as the CNN.
-
-## Repository layout
-
-```text
-hmagat/
-  modules/agents.py             # CNN/ViT encoders, policy and model factory
-  modules/model/                # graph and hypergraph attention layers
-  hypergraph_gen_strategies/    # directed hypergraph construction
-  imitation_dataset_pyg.py      # PyTorch Geometric dataset
-  train_imitation_learning_pyg.py
-  generate_hypergraphs.py
-  convert_to_imitation_dataset.py
-  runtime_data_generation.py
-  collision_shielding.py
-checkpoints/                    # HMAGAT, MAGAT and temperature sampler weights
-test_imitation_learning_pyg.py  # Evaluation and SVG animation export
-test_expert.py                  # Benchmark expert evaluation
-grid_config_generator.py        # POGEMA grid generation utilities
-assets/                         # Architecture figure
-```
-
-The training and evaluation entry points follow the upstream HMAGAT interface and expect its Python dependencies. The repository includes expert collection, benchmark solvers, and pretrained checkpoints as in the upstream project.
-
-## Training and evaluation
-
-Run the existing training entry point with your dataset configuration and select either encoder:
+The included sample generator creates a small synthetic dataset for exercising the training and simulation code. It is a smoke/demo dataset, not expert demonstrations or a benchmark result.
 
 ```sh
-python -m hmagat.train_imitation_learning_pyg \
-  --dataset_dir /path/to/dataset \
-  --imitation_learning_model DirectionalHMAGAT \
-  --cnn_mode ViT
+python -m hmagat.make_scene --output data/demo.pt
+python -m hmagat.train --data data/demo.pt --encoder cnn --output runs/cnn.pt
+python -m hmagat.train --data data/demo.pt --encoder vit --output runs/vit.pt
+python -m hmagat.simulate --checkpoint runs/cnn.pt --scene data/demo.pt --output runs/rollout.svg
 ```
 
-Use `--cnn_mode basic-CNN` for the CNN baseline. Evaluation uses `test_imitation_learning_pyg.py` and the same encoder/model arguments recorded with the checkpoint.
+For real imitation learning, pass `hmagat.train` a Torch file containing a list of scene dictionaries with `observations`, `actions`, `tail_index`, `tail_to_edge`, and `head_index`. Each observation tensor is `[agents, 4, H, W]`. `edge_features` is optional and has one three-value vector for each tail membership.
 
-## POGEMA animation
+## Animation
 
-The evaluation script can save POGEMA's SVG animation for each tested map. Set `--svg_save_dir` to an output folder; the script wraps the environment with `AnimationMonitor` and saves `anim_0.svg`, `anim_1.svg`, and so on, together with each episode's hypergraph edge index.
+`hmagat.simulate` writes a standalone animated SVG. Open it in a browser to view the rollout. This simulator is intentionally a small grid demo; it does not claim to reproduce POGEMA's full MAPF benchmark or collision-shielding behavior.
 
-```sh
-python test_imitation_learning_pyg.py \
-  --checkpoints_dir checkpoints/hmagat \
-  --run_name hmagat \
-  --imitation_learning_model DirectionalHMAGAT \
-  --cnn_mode basic-CNN \
-  --svg_save_dir ./animations
-```
+## Third-party materials
 
-Change `--cnn_mode basic-CNN` to `--cnn_mode ViT` when evaluating a ViT checkpoint. The checkpoint must match the selected encoder.
+The `checkpoints/`, `dcc/`, `gpt/`, `lacam/`, `pibt/`, `scrimp/`, and `ssil/` directories are retained benchmark or reference materials from their respective upstream projects. They are separate from the new `hmagat/` implementation and remain subject to each project's licenses. The root `LICENSE` file is not included. The pretrained checkpoints are upstream weights, not models trained by this repository.
 
-## Expert data and benchmark
+## Scope
 
-The original expert collection and testing scripts are retained. For example, create LaCAM demonstrations with `hmagat.run_expert`, convert them with `hmagat.convert_to_imitation_dataset`, and use `test_expert.py` to compare benchmark solvers. The detailed upstream dataset and benchmark commands are in the repository history and the scripts' `--help` options.
-
-## Citation
-
-HMAGAT is described in [Pairwise is Not Enough: Hypergraph Neural Networks for Multi-Agent Pathfinding](https://arxiv.org/abs/2602.06733).
+The paper's architecture and core message-passing equations are implemented here. This compact implementation is not a reproduction of the paper's full data-generation, post-training, temperature-sampling, or reported benchmark pipeline. Results from the synthetic demo must not be presented as paper reproduction results.
